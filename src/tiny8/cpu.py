@@ -93,12 +93,55 @@ class CPU:
         self._current_operands: list | None = None
         self._current_fuzz_value: dict[int, int] | None = None
         self._previous_exec_pc: int | None = None
-        if self.fuzz_mode not in {"exhaustive", "random"}:
+        if self.fuzz_mode not in {"exhaustive", "random", "boundary"}:
             raise ValueError(
-                "fuzz_mode must be 'exhaustive', 'random'"
+                "fuzz_mode must be 'exhaustive', 'random', or 'boundary'"
             )
         if self.fuzz_max_passes is not None and self.fuzz_max_passes < 0:
             raise ValueError("fuzz_max_passes must be non-negative")
+
+    @staticmethod
+    def _boundary_value_order() -> tuple[int, ...]:
+        """Return byte values ordered to prioritize arithmetic edge cases.
+
+        Returns:
+            Tuple containing all 256 byte values, starting with interesting
+            boundary-oriented values used by the boundary fuzzing mode.
+        """
+        interesting = [
+            0,
+            1,
+            2,
+            3,
+            7,
+            8,
+            15,
+            16,
+            31,
+            32,
+            63,
+            64,
+            65,
+            126,
+            127,
+            128,
+            129,
+            191,
+            192,
+            223,
+            224,
+            239,
+            240,
+            247,
+            248,
+            251,
+            252,
+            253,
+            254,
+            255,
+        ]
+        seen = set(interesting)
+        return tuple(interesting + [v for v in range(256) if v not in seen])
 
     def _record_math_violation(
         self,
@@ -279,6 +322,101 @@ class CPU:
         for i in range(passes):
             yield self._decode_fuzz_index((start + (i * step)) % total, width)
 
+    def _iter_boundary_seed_values(self):
+        """Yield boundary-oriented seed tuples for parameter fuzzing."""
+        regs = self.param_registers_used
+        width = len(regs)
+        if width == 0:
+            return
+
+        interesting = self._boundary_value_order()[:30]
+        bases = (0, 255, 127, 128)
+        yielded: set[tuple[int, ...]] = set()
+
+        def emit(values: tuple[int, ...]):
+            if values not in yielded:
+                yielded.add(values)
+                return values
+            return None
+
+        for value in interesting:
+            maybe = emit(tuple(value for _ in range(width)))
+            if maybe is not None:
+                yield maybe
+
+        for base in bases:
+            for reg_idx in range(width):
+                for value in interesting:
+                    values = [base] * width
+                    values[reg_idx] = value
+                    maybe = emit(tuple(values))
+                    if maybe is not None:
+                        yield maybe
+
+        pair_values = [
+            (0, 255),
+            (255, 0),
+            (127, 1),
+            (128, 255),
+            (254, 2),
+            (1, 1),
+        ]
+        if width >= 2:
+            for left in range(width - 1):
+                right = left + 1
+                for base in (0, 255):
+                    for v1, v2 in pair_values:
+                        values = [base] * width
+                        values[left] = v1
+                        values[right] = v2
+                        maybe = emit(tuple(values))
+                        if maybe is not None:
+                            yield maybe
+
+        if width >= 2:
+            for even_value, odd_value in (
+                (0, 255),
+                (127, 128),
+                (1, 254),
+                (15, 240),
+            ):
+                values = tuple(
+                    even_value if (idx % 2 == 0) else odd_value
+                    for idx in range(width)
+                )
+                maybe = emit(values)
+                if maybe is not None:
+                    yield maybe
+
+    def _iter_boundary_fuzz_values(self, total: int, passes: int):
+        """Yield non-repeating tuples biased toward integer boundary values.
+
+        Args:
+            total: Total size of the parameter search space.
+            passes: Maximum number of tuples to emit.
+        """
+        width = len(self.param_registers_used)
+        if passes <= 0:
+            return
+
+        yielded = 0
+        seen_prefix: set[tuple[int, ...]] = set()
+        for values in self._iter_boundary_seed_values():
+            if yielded >= passes:
+                return
+            seen_prefix.add(values)
+            yielded += 1
+            yield values
+
+        order = self._boundary_value_order()
+        for idx in range(total):
+            if yielded >= passes:
+                return
+            values = self._decode_fuzz_index(idx, width, value_order=order)
+            if values in seen_prefix:
+                continue
+            yielded += 1
+            yield values
 
     def _iter_fuzz_values(self, total: int, passes: int):
         """Dispatch to the iterator for the configured fuzzing mode.
@@ -294,6 +432,8 @@ class CPU:
             return itertools.islice(self._iter_exhaustive_fuzz_values(), passes)
         if self.fuzz_mode == "random":
             return self._iter_random_fuzz_values(total, passes)
+        if self.fuzz_mode == "boundary":
+            return self._iter_boundary_fuzz_values(total, passes)
         raise ValueError("unsupported fuzz_mode")
 
     def _run_with_param_fuzz(self, max_steps: int, show_progress: bool) -> None:
