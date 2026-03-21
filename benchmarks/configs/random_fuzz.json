@@ -1,0 +1,223 @@
+{
+  "name": "random_fuzz",
+  "debug_mode": true,
+  "fuzz_seed": 12345,
+  "runs": [
+    {
+      "asm_path": "test_suite/CWE190_adc_carry_overflow_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE190_add_overflow_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE190_add_overflow_check_good_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE190_adiw_wrap_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE190_adiw_wrap_check_good_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE190_sum5_overflow_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE190_sum5_overflow_good_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE191_chained_sub_underflow_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE191_chained_sub_underflow_check_good_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE191_dec_wrap_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE191_sbiw_wrap_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE191_sub_underflow_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE191_sub_underflow_check_good_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE369_divide_by_zero_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/CWE369_divide_by_zero_check_good_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/EXAMPLE_count_bits_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/EXAMPLE_factorial_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/EXAMPLE_fibonacci_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/EXAMPLE_gcd_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/EXAMPLE_is_prime_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/EXAMPLE_multiply_by_shift_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/EXAMPLE_power_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/EXAMPLE_sum_1_to_n_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_bitloss_lsl_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_bitloss_lsr_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_loop_accumulator_overflow_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_loop_accumulator_overflow_good_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_mul_truncation_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_multistage_overflow_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_multistage_overflow_good_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_multistage_underflow_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_multistage_underflow_good_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_sum10_overflow_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_sum10_overflow_good_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_word_overflow_bad_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    },
+    {
+      "asm_path": "test_suite/INT_word_overflow_good_func.asm",
+      "fuzz_mode": "random",
+      "fuzz_max_passes": 64,
+      "max_steps": 200
+    }
+  ]
+}

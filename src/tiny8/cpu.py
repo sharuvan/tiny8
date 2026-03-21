@@ -6,6 +6,10 @@ The implementation favors readability over step-accurate emulation. Add
 instruction handlers by defining methods named ``op_<mnemonic>`` on ``CPU``.
 """
 
+import itertools
+import math
+import random
+from collections import deque
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
@@ -53,7 +57,14 @@ class CPU:
         replace individual ``op_`` handlers to increase fidelity.
     """
 
-    def __init__(self, memory: Optional[Memory] = None):
+    def __init__(
+        self,
+        memory: Optional[Memory] = None,
+        debug_mode: bool = False,
+        fuzz_mode: str = "exhaustive",
+        fuzz_max_passes: int | None = None,
+        fuzz_seed: int | None = None,
+    ):
         self.mem = memory or Memory()
         self.regs: list[int] = [0] * 32
         self.pc: int = 0
@@ -69,6 +80,246 @@ class CPU:
         self.pc_to_line: dict[int, int] = {}
         self.source_lines: list[str] = []
         self.running = False
+        self.debug_mode = debug_mode
+        self.fuzz_mode = fuzz_mode
+        self.fuzz_max_passes = fuzz_max_passes
+        self.fuzz_seed = fuzz_seed
+        self.fuzz_passes_executed = 0
+        self.math_violations: list[dict] = []
+        self.param_registers_used: list[int] = []
+        self.coverage_edges: set[tuple[int | None, int]] = set()
+        self.coverage_pcs: set[int] = set()
+        self._current_instr_text: str | None = None
+        self._current_operands: list | None = None
+        self._current_fuzz_value: dict[int, int] | None = None
+        self._previous_exec_pc: int | None = None
+        if self.fuzz_mode not in {"exhaustive", "random"}:
+            raise ValueError(
+                "fuzz_mode must be 'exhaustive', 'random'"
+            )
+        if self.fuzz_max_passes is not None and self.fuzz_max_passes < 0:
+            raise ValueError("fuzz_max_passes must be non-negative")
+
+    def _record_math_violation(
+        self,
+        *,
+        kind: str,
+        op: str,
+        operands: dict,
+        result: int,
+        masked: int | None = None,
+        details: str | None = None,
+    ) -> None:
+        """Append a math-violation record when debug mode is enabled.
+
+        Args:
+            kind: Violation category such as ``overflow`` or
+                ``divide_by_zero``.
+            op: Instruction mnemonic responsible for the violation.
+            operands: Dictionary describing relevant operand values.
+            result: Full arithmetic result before masking/truncation.
+            masked: Optional masked/truncated result actually stored.
+            details: Optional extra description for the violation record.
+        """
+        if not self.debug_mode:
+            return
+        self.math_violations.append(
+            {
+                "step": self.step_count + 1,
+                "pc": self.pc,
+                "instr": self._current_instr_text or op.upper(),
+                "op": op,
+                "kind": kind,
+                "operands": operands,
+                "result": result,
+                "masked": masked,
+                "details": details,
+                "sreg": self.sreg,
+                "fuzz_value": self._current_fuzz_value,
+            }
+        )
+
+    def _find_param_registers(self) -> list[int]:
+        used: set[int] = set()
+        for _, operands in self.program:
+            for o in operands:
+                if isinstance(o, tuple) and len(o) == 2 and o[0] == "reg":
+                    reg_idx = int(o[1])
+                    if 1 <= reg_idx <= 10:
+                        used.add(reg_idx)
+        return sorted(used)
+
+    def _snapshot_state(self) -> dict:
+        """Capture CPU state needed to replay fuzzing runs.
+
+        Returns:
+            Dictionary containing registers, control state, and a
+            RAM snapshot.
+        """
+        return {
+            "regs": list(self.regs),
+            "pc": self.pc,
+            "sp": self.sp,
+            "sreg": self.sreg,
+            "ram": self.mem.snapshot_ram(),
+        }
+
+    def _restore_state(self, state: dict) -> None:
+        """Restore the CPU to a previously snapshotted state.
+
+        Args:
+            state: Snapshot returned by :meth:`_snapshot_state`.
+        """
+        self.regs = list(state["regs"])
+        self.pc = int(state["pc"])
+        self.sp = int(state["sp"])
+        self.sreg = int(state["sreg"])
+        self.step_count = 0
+        self.reg_trace = []
+        self.mem_trace = []
+        self.step_trace = []
+        self.running = False
+        self.mem.ram = list(state["ram"])
+        self.mem.ram_changes = []
+    
+    def _set_param_registers(self, regs: list[int], values: list[int]) -> None:
+        """Load parameter registers.
+
+        Args:
+            regs: Register indices to populate.
+            values: Values to assign to the corresponding registers.
+        """
+        for r, v in zip(regs, values, strict=False):
+            if 0 <= r < len(self.regs):
+                self.regs[r] = v & 0xFF
+
+    def _run_once(self, max_steps: int, show_progress: bool, desc: str) -> None:
+        self.running = True
+        steps = 0
+
+        pb = ProgressBar(total=max_steps, desc=desc) if show_progress else None
+
+        try:
+            while self.running and steps < max_steps:
+                ok = self.step()
+                if not ok:
+                    break
+                steps += 1
+
+                if pb:
+                    pb.update(1)
+        finally:
+            if pb:
+                pb.close()
+
+    def _fuzz_total_cases(self) -> int:
+        """Return the size of the Cartesian input space for used parameters."""
+        return 256 ** len(self.param_registers_used)
+
+    def _fuzz_pass_limit(self, total: int) -> int:
+        """Compute the effective number of fuzz passes to execute.
+
+        Args:
+            total: Total possible input combinations for the current program.
+
+        Returns:
+            Configured pass limit capped to ``total``.
+        """
+        if self.fuzz_max_passes is None:
+            return total
+        return min(total, self.fuzz_max_passes)
+
+    def _decode_fuzz_index(
+        self,
+        idx: int,
+        width: int,
+        value_order: tuple[int, ...] | None = None,
+    ) -> tuple[int, ...]:
+        """Decode a fuzzing index into a tuple of byte values.
+
+        Args:
+            idx: Integer index within the parameter search space.
+            width: Number of parameter registers used.
+            value_order: Optional mapping from digit position to byte value.
+
+        Returns:
+            Tuple of byte values representing one fuzz input.
+        """
+        values = [0] * width
+        for pos in range(width - 1, -1, -1):
+            digit = idx & 0xFF
+            values[pos] = value_order[digit] if value_order is not None else digit
+            idx >>= 8
+        return tuple(values)
+
+    def _iter_exhaustive_fuzz_values(self):
+        """Yield parameter combinations in full Cartesian order."""
+        return itertools.product(range(256), repeat=len(self.param_registers_used))
+
+    def _iter_random_fuzz_values(self, total: int, passes: int):
+        """Yield pseudo-random, non-repeating parameter tuples.
+
+        Args:
+            total: Total size of the parameter search space.
+            passes: Maximum number of tuples to emit.
+        """
+        width = len(self.param_registers_used)
+        if passes <= 0:
+            return
+        rng = random.Random(self.fuzz_seed)
+        if total == 1:
+            yield tuple(0 for _ in range(width))
+            return
+
+        start = rng.randrange(total)
+        step = rng.randrange(1, total, 2)
+        while math.gcd(step, total) != 1:
+            step = rng.randrange(1, total, 2)
+
+        for i in range(passes):
+            yield self._decode_fuzz_index((start + (i * step)) % total, width)
+
+
+    def _iter_fuzz_values(self, total: int, passes: int):
+        """Dispatch to the iterator for the configured fuzzing mode.
+
+        Args:
+            total: Total size of the parameter search space.
+            passes: Maximum number of tuples to emit.
+
+        Returns:
+            Iterator over fuzz input tuples for the current mode.
+        """
+        if self.fuzz_mode == "exhaustive":
+            return itertools.islice(self._iter_exhaustive_fuzz_values(), passes)
+        if self.fuzz_mode == "random":
+            return self._iter_random_fuzz_values(total, passes)
+        raise ValueError("unsupported fuzz_mode")
+
+    def _run_with_param_fuzz(self, max_steps: int, show_progress: bool) -> None:
+        if not self.param_registers_used:
+            self._run_once(max_steps, show_progress, "CPU execution")
+            return
+
+        base_state = self._snapshot_state()
+        total = self._fuzz_total_cases()
+        passes = self._fuzz_pass_limit(total)
+        self.fuzz_passes_executed = 0
+        desc = f"CPU fuzzing ({self.fuzz_mode})"
+        pb = ProgressBar(total=passes, desc=desc) if show_progress else None
+        try:
+            for values in self._iter_fuzz_values(total, passes):
+                self._restore_state(base_state)
+                self._current_fuzz_value = dict(zip(self.param_registers_used, values))
+                self._set_param_registers(self.param_registers_used, list(values))
+                self._run_once(max_steps, False, "CPU execution")
+                self.fuzz_passes_executed += 1
+                if pb:
+                    pb.update(1)
+        finally:
+            if pb:
+                pb.close()
+            self._current_fuzz_value = None
 
     def set_flag(self, bit: int, value: bool) -> None:
         """Set or clear a specific SREG flag bit.
@@ -334,6 +585,7 @@ class CPU:
             self.pc_to_line = pc_to_line or {}
             self.source_lines = source_lines or []
         self.pc = 0
+        self.param_registers_used = self._find_param_registers()
 
     # Instruction execution
     def step(self) -> bool:
@@ -354,6 +606,8 @@ class CPU:
             return False
 
         pre_exec_pc = self.pc
+        self.coverage_edges.add((self._previous_exec_pc, pre_exec_pc))
+        self.coverage_pcs.add(pre_exec_pc)
         instr, operands = self.program[self.pc]
 
         # Build textual form of the instruction for tracing (uppercase mnemonic
@@ -393,7 +647,10 @@ class CPU:
             else:
                 decoded_ops.append(o)
 
+        self._current_instr_text = instr_text
+        self._current_operands = list(decoded_ops)
         handler(*tuple(decoded_ops))
+        self._previous_exec_pc = pre_exec_pc
 
         # record step trace after execution (post-state)
         self.step_count += 1
@@ -425,26 +682,19 @@ class CPU:
 
         Note:
             This repeatedly calls :meth:`step` until it returns False or the
-            maximum step count is reached.
+            maximum step count is reached. In debug mode, programs that use
+            parameter registers may execute under the configured fuzzing
+            strategy instead of a single direct run.
         """
-        self.running = True
-        steps = 0
+        self.fuzz_passes_executed = 0
+        if self.debug_mode:
+            if not self.param_registers_used:
+                self.param_registers_used = self._find_param_registers()
+            if self.param_registers_used:
+                self._run_with_param_fuzz(max_steps, show_progress)
+                return
 
-        if show_progress:
-            pb = ProgressBar(total=max_steps, desc="CPU execution")
-
-        try:
-            while self.running and steps < max_steps:
-                ok = self.step()
-                if not ok:
-                    break
-                steps += 1
-
-                if show_progress:
-                    pb.update(1)
-        finally:
-            if show_progress:
-                pb.close()
+        self._run_once(max_steps, show_progress, "CPU execution")
 
     def op_nop(self):
         """No-operation: does nothing for one step."""
@@ -485,6 +735,14 @@ class CPU:
         a = self.read_reg(rd)
         b = self.read_reg(rr)
         res = a + b
+        if self.debug_mode and res > 0xFF:
+            self._record_math_violation(
+                kind="overflow",
+                op="add",
+                operands={"rd": rd, "rr": rr, "a": a, "b": b},
+                result=res,
+                masked=res & 0xFF,
+            )
         self.write_reg(rd, res & 0xFF)
         self._set_flags_add(a, b, 0, res)
 
@@ -531,6 +789,14 @@ class CPU:
         a = self.read_reg(rd)
         b = self.read_reg(rr)
         res_full = a - b
+        if self.debug_mode and res_full < 0:
+            self._record_math_violation(
+                kind="underflow",
+                op="sub",
+                operands={"rd": rd, "rr": rr, "a": a, "b": b},
+                result=res_full,
+                masked=res_full & 0xFF,
+            )
         self.write_reg(rd, res_full & 0xFF)
         self._set_flags_sub(a, b, 0, res_full)
 
@@ -541,6 +807,14 @@ class CPU:
             rd: Destination register index.
         """
         old = self.read_reg(rd)
+        if self.debug_mode and old == 0xFF:
+            self._record_math_violation(
+                kind="overflow",
+                op="inc",
+                operands={"rd": rd, "value": old},
+                result=old + 1,
+                masked=0x00,
+            )
         new = (old + 1) & 0xFF
         self.write_reg(rd, new)
         self._set_flags_inc(old, new)
@@ -552,6 +826,14 @@ class CPU:
             rd: Destination register index.
         """
         old = self.read_reg(rd)
+        if self.debug_mode and old == 0x00:
+            self._record_math_violation(
+                kind="underflow",
+                op="dec",
+                operands={"rd": rd, "value": old},
+                result=-1,
+                masked=0xFF,
+            )
         new = (old - 1) & 0xFF
         self.write_reg(rd, new)
         self._set_flags_dec(old, new)
@@ -574,6 +856,14 @@ class CPU:
         self.write_reg(rd, low)
         if rd + 1 < 32:
             self.write_reg(rd + 1, high)
+        elif self.debug_mode and high != 0:
+            self._record_math_violation(
+                kind="overflow",
+                op="mul",
+                operands={"rd": rd, "rr": rr, "a": a, "b": b, "high": high},
+                result=prod,
+                masked=prod & 0xFF,
+            )
         self.set_flag(SREG_Z, prod == 0)
         self.set_flag(SREG_C, high != 0)
         self.set_flag(SREG_H, False)
@@ -589,6 +879,14 @@ class CPU:
         b = self.read_reg(rr)
         carry_in = 1 if self.get_flag(SREG_C) else 0
         res = a + b + carry_in
+        if self.debug_mode and res > 0xFF:
+            self._record_math_violation(
+                kind="overflow",
+                op="adc",
+                operands={"rd": rd, "rr": rr, "a": a, "b": b, "carry_in": carry_in},
+                result=res,
+                masked=res & 0xFF,
+            )
         self.write_reg(rd, res & 0xFF)
         self._set_flags_add(a, b, carry_in, res)
 
@@ -633,6 +931,14 @@ class CPU:
         a = self.read_reg(rd)
         b = self.read_reg(rr)
         if b == 0:
+            if self.debug_mode:
+                self._record_math_violation(
+                    kind="divide_by_zero",
+                    op="div",
+                    operands={"rd": rd, "rr": rr, "dividend": a, "divisor": b},
+                    result=0,
+                    masked=0,
+                )
             self.write_reg(rd, 0)
             self.set_flag(SREG_C, True)
             self.set_flag(SREG_Z, True)
@@ -717,7 +1023,21 @@ class CPU:
             rd: Destination register index.
         """
         v = self.read_reg(rd)
+        prev_carry = 1 if self.get_flag(SREG_C) else 0
         carry = (v >> 7) & 1
+        if self.debug_mode and prev_carry and carry:
+            self._record_math_violation(
+                kind="bit_loss",
+                op="lsl",
+                operands={
+                    "rd": rd,
+                    "value": v,
+                    "prev_carry": prev_carry,
+                    "new_carry": carry,
+                },
+                result=(v << 1),
+                masked=(v << 1) & 0xFF,
+            )
         nv = (v << 1) & 0xFF
         self.write_reg(rd, nv)
         self.set_flag(SREG_C, bool(carry))
@@ -736,7 +1056,21 @@ class CPU:
             rd: Destination register index.
         """
         v = self.read_reg(rd)
+        prev_carry = 1 if self.get_flag(SREG_C) else 0
         carry = v & 1
+        if self.debug_mode and prev_carry and carry:
+            self._record_math_violation(
+                kind="bit_loss",
+                op="lsr",
+                operands={
+                    "rd": rd,
+                    "value": v,
+                    "prev_carry": prev_carry,
+                    "new_carry": carry,
+                },
+                result=(v >> 1),
+                masked=(v >> 1) & 0xFF,
+            )
         nv = (v >> 1) & 0xFF
         self.write_reg(rd, nv)
         self.set_flag(SREG_C, bool(carry))
@@ -807,6 +1141,14 @@ class CPU:
         """
         a = self.read_reg(rd)
         res_full = 0 - a
+        if self.debug_mode and res_full < -128:
+            self._record_math_violation(
+                kind="underflow",
+                op="neg",
+                operands={"rd": rd, "value": a},
+                result=res_full,
+                masked=res_full & 0xFF,
+            )
         self.write_reg(rd, res_full & 0xFF)
         self._set_flags_sub(0, a, 0, res_full)
 
@@ -873,6 +1215,14 @@ class CPU:
         a = self.read_reg(rd)
         b = imm & 0xFF
         res_full = a - b
+        if self.debug_mode and res_full < 0:
+            self._record_math_violation(
+                kind="underflow",
+                op="subi",
+                operands={"rd": rd, "imm": b, "a": a},
+                result=res_full,
+                masked=res_full & 0xFF,
+            )
         self.write_reg(rd, res_full & 0xFF)
         self._set_flags_sub(a, b, 0, res_full)
 
@@ -887,6 +1237,14 @@ class CPU:
         b = self.read_reg(rr)
         borrow_in = 1 if self.get_flag(SREG_C) else 0
         res_full = a - b - borrow_in
+        if self.debug_mode and res_full < 0:
+            self._record_math_violation(
+                kind="underflow",
+                op="sbc",
+                operands={"rd": rd, "rr": rr, "a": a, "b": b, "borrow_in": borrow_in},
+                result=res_full,
+                masked=res_full & 0xFF,
+            )
         self.write_reg(rd, res_full & 0xFF)
         self._set_flags_sub(a, b, borrow_in, res_full)
 
@@ -901,6 +1259,14 @@ class CPU:
         b = imm & 0xFF
         borrow_in = 1 if self.get_flag(SREG_C) else 0
         res_full = a - b - borrow_in
+        if self.debug_mode and res_full < 0:
+            self._record_math_violation(
+                kind="underflow",
+                op="sbci",
+                operands={"rd": rd, "imm": b, "a": a, "borrow_in": borrow_in},
+                result=res_full,
+                masked=res_full & 0xFF,
+            )
         self.write_reg(rd, res_full & 0xFF)
         self._set_flags_sub(a, b, borrow_in, res_full)
 
@@ -979,13 +1345,26 @@ class CPU:
         lo = self.read_reg(rd_word_low)
         hi = self.read_reg(rd_word_low + 1) if (rd_word_low + 1) < 32 else 0
         word = (hi << 8) | lo
-        new = (word - (imm_word & 0xFFFF)) & 0xFFFF
+        full_res = word - (imm_word & 0xFFFF)
+        if self.debug_mode and full_res < 0:
+            self._record_math_violation(
+                kind="underflow",
+                op="sbiw",
+                operands={
+                    "rd": rd_word_low,
+                    "word": word,
+                    "imm": imm_word & 0xFFFF,
+                },
+                result=full_res,
+                masked=full_res & 0xFFFF,
+            )
+        new = full_res & 0xFFFF
         new_lo = new & 0xFF
         new_hi = (new >> 8) & 0xFF
         self.write_reg(rd_word_low, new_lo)
         if rd_word_low + 1 < 32:
             self.write_reg(rd_word_low + 1, new_hi)
-        self._set_flags_sub16(word, imm_word & 0xFFFF, 0, word - (imm_word & 0xFFFF))
+        self._set_flags_sub16(word, imm_word & 0xFFFF, 0, full_res)
 
     def op_adiw(self, rd_word_low: int, imm_word: int):
         """Add immediate to word register pair (Rd:Rd+1) - simplified.
@@ -997,13 +1376,26 @@ class CPU:
         lo = self.read_reg(rd_word_low)
         hi = self.read_reg(rd_word_low + 1) if (rd_word_low + 1) < 32 else 0
         word = (hi << 8) | lo
-        new = (word + (imm_word & 0xFFFF)) & 0xFFFF
+        full_res = word + (imm_word & 0xFFFF)
+        if self.debug_mode and full_res > 0xFFFF:
+            self._record_math_violation(
+                kind="overflow",
+                op="adiw",
+                operands={
+                    "rd": rd_word_low,
+                    "word": word,
+                    "imm": imm_word & 0xFFFF,
+                },
+                result=full_res,
+                masked=full_res & 0xFFFF,
+            )
+        new = full_res & 0xFFFF
         new_lo = new & 0xFF
         new_hi = (new >> 8) & 0xFF
         self.write_reg(rd_word_low, new_lo)
         if rd_word_low + 1 < 32:
             self.write_reg(rd_word_low + 1, new_hi)
-        self._set_flags_add16(word, imm_word & 0xFFFF, 0, word + (imm_word & 0xFFFF))
+        self._set_flags_add16(word, imm_word & 0xFFFF, 0, full_res)
 
     def op_rjmp(self, label: str):
         """Relative jump — label may be an int or string label.
