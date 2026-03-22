@@ -1,0 +1,916 @@
+{
+  "benchmark_name": "cmp_fuzz",
+  "config_path": "benchmarks\\configs\\cmp_fuzz.json",
+  "generated_at_utc": "2026-03-22T09:27:12.937816+00:00",
+  "tiny8_version": "0.2.0",
+  "git_commit": "d5281f2b186e801b73cba697e502d897deb60c68",
+  "python_version": "3.12.1",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "runs": [
+    {
+      "asm_path": "test_suite\\CWE190_adc_carry_overflow_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.505304,
+      "total_violations": 16,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 4,
+          "op": "adc",
+          "kind": "overflow",
+          "instr": "ADC R16, R2",
+          "sample_fuzz_value": {
+            "1": 128,
+            "2": 128
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\CWE190_add_overflow_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.438727,
+      "total_violations": 15,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 1,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R2",
+          "sample_fuzz_value": {
+            "1": 128,
+            "2": 128
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\CWE190_add_overflow_check_good_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.427126,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\CWE190_adiw_wrap_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.36116,
+      "total_violations": 1,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 2,
+          "op": "adiw",
+          "kind": "overflow",
+          "instr": "ADIW R16, 1",
+          "sample_fuzz_value": {
+            "1": 255,
+            "2": 255
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\CWE190_adiw_wrap_check_good_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.377319,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\CWE190_sum5_overflow_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.375757,
+      "total_violations": 61,
+      "unique_violation_count": 4,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 1,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R2",
+          "sample_fuzz_value": {
+            "1": 128,
+            "2": 128,
+            "3": 128,
+            "4": 128,
+            "5": 128
+          }
+        },
+        {
+          "pc": 2,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R3",
+          "sample_fuzz_value": {
+            "1": 126,
+            "2": 126,
+            "3": 126,
+            "4": 126,
+            "5": 126
+          }
+        },
+        {
+          "pc": 3,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R4",
+          "sample_fuzz_value": {
+            "1": 64,
+            "2": 64,
+            "3": 64,
+            "4": 64,
+            "5": 64
+          }
+        },
+        {
+          "pc": 4,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R5",
+          "sample_fuzz_value": {
+            "1": 63,
+            "2": 63,
+            "3": 63,
+            "4": 63,
+            "5": 63
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\CWE190_sum5_overflow_good_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.379253,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\CWE191_chained_sub_underflow_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.354692,
+      "total_violations": 48,
+      "unique_violation_count": 3,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 1,
+          "op": "sub",
+          "kind": "underflow",
+          "instr": "SUB R16, R2",
+          "sample_fuzz_value": {
+            "1": 0,
+            "2": 1,
+            "3": 0,
+            "4": 0
+          }
+        },
+        {
+          "pc": 2,
+          "op": "sub",
+          "kind": "underflow",
+          "instr": "SUB R16, R3",
+          "sample_fuzz_value": {
+            "1": 1,
+            "2": 1,
+            "3": 1,
+            "4": 1
+          }
+        },
+        {
+          "pc": 3,
+          "op": "sub",
+          "kind": "underflow",
+          "instr": "SUB R16, R4",
+          "sample_fuzz_value": {
+            "1": 129,
+            "2": 129,
+            "3": 129,
+            "4": 129
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\CWE191_chained_sub_underflow_check_good_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.511013,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\CWE191_dec_wrap_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.388192,
+      "total_violations": 1,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 1,
+          "op": "dec",
+          "kind": "underflow",
+          "instr": "DEC R16",
+          "sample_fuzz_value": {
+            "1": 0
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\CWE191_sbiw_wrap_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.452099,
+      "total_violations": 1,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 2,
+          "op": "sbiw",
+          "kind": "underflow",
+          "instr": "SBIW R16, 1",
+          "sample_fuzz_value": {
+            "1": 0,
+            "2": 0
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\CWE191_sub_underflow_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.407827,
+      "total_violations": 5,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 1,
+          "op": "sub",
+          "kind": "underflow",
+          "instr": "SUB R16, R2",
+          "sample_fuzz_value": {
+            "1": 0,
+            "2": 1
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\CWE191_sub_underflow_check_good_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.41095,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\CWE369_divide_by_zero_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.415496,
+      "total_violations": 30,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 1,
+          "op": "div",
+          "kind": "divide_by_zero",
+          "instr": "DIV R16, R2",
+          "sample_fuzz_value": {
+            "1": 0,
+            "2": 0
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\CWE369_divide_by_zero_check_good_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.421192,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\EXAMPLE_count_bits_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.366878,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\EXAMPLE_factorial_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.381482,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\EXAMPLE_fibonacci_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.473652,
+      "total_violations": 398,
+      "unique_violation_count": 2,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 2,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R17",
+          "sample_fuzz_value": {
+            "1": 0
+          }
+        },
+        {
+          "pc": 6,
+          "op": "dec",
+          "kind": "underflow",
+          "instr": "DEC R1",
+          "sample_fuzz_value": {
+            "1": 0
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\EXAMPLE_gcd_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.397632,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\EXAMPLE_is_prime_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.385372,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\EXAMPLE_multiply_by_shift_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.40853,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\EXAMPLE_power_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.3654,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\EXAMPLE_sum_1_to_n_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.409059,
+      "total_violations": 58,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 2,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R18",
+          "sample_fuzz_value": {
+            "1": 31
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\INT_bitloss_lsl_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.374299,
+      "total_violations": 15,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 4,
+          "op": "lsl",
+          "kind": "bit_loss",
+          "instr": "LSL R16",
+          "sample_fuzz_value": {
+            "1": 128
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\INT_bitloss_lsr_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.496768,
+      "total_violations": 33,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 4,
+          "op": "lsr",
+          "kind": "bit_loss",
+          "instr": "LSR R16",
+          "sample_fuzz_value": {
+            "1": 1
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\INT_loop_accumulator_overflow_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.371729,
+      "total_violations": 125,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 4,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R11",
+          "sample_fuzz_value": {
+            "1": 31
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\INT_loop_accumulator_overflow_good_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.376622,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\INT_mul_truncation_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.374154,
+      "total_violations": 23,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 1,
+          "op": "mul",
+          "kind": "overflow",
+          "instr": "MUL R31, R2",
+          "sample_fuzz_value": {
+            "1": 16,
+            "2": 16
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\INT_multistage_overflow_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.42412,
+      "total_violations": 1,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 13,
+          "op": "inc",
+          "kind": "overflow",
+          "instr": "INC R19",
+          "sample_fuzz_value": {
+            "1": 173,
+            "2": 91,
+            "3": 201,
+            "4": 255
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\INT_multistage_overflow_good_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.345431,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\INT_multistage_underflow_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.360161,
+      "total_violations": 1,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 13,
+          "op": "dec",
+          "kind": "underflow",
+          "instr": "DEC R19",
+          "sample_fuzz_value": {
+            "1": 173,
+            "2": 91,
+            "3": 201,
+            "4": 255
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\INT_multistage_underflow_good_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.389716,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\INT_sum10_overflow_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.364185,
+      "total_violations": 137,
+      "unique_violation_count": 9,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 2,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R2",
+          "sample_fuzz_value": {
+            "1": 128,
+            "2": 128,
+            "3": 128,
+            "4": 128,
+            "5": 128,
+            "6": 128,
+            "7": 128,
+            "8": 128,
+            "9": 128,
+            "10": 128
+          }
+        },
+        {
+          "pc": 3,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R3",
+          "sample_fuzz_value": {
+            "1": 126,
+            "2": 126,
+            "3": 126,
+            "4": 126,
+            "5": 126,
+            "6": 126,
+            "7": 126,
+            "8": 126,
+            "9": 126,
+            "10": 126
+          }
+        },
+        {
+          "pc": 4,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R4",
+          "sample_fuzz_value": {
+            "1": 64,
+            "2": 64,
+            "3": 64,
+            "4": 64,
+            "5": 64,
+            "6": 64,
+            "7": 64,
+            "8": 64,
+            "9": 64,
+            "10": 64
+          }
+        },
+        {
+          "pc": 5,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R5",
+          "sample_fuzz_value": {
+            "1": 63,
+            "2": 63,
+            "3": 63,
+            "4": 63,
+            "5": 63,
+            "6": 63,
+            "7": 63,
+            "8": 63,
+            "9": 63,
+            "10": 63
+          }
+        },
+        {
+          "pc": 6,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R6",
+          "sample_fuzz_value": {
+            "1": 128,
+            "2": 128,
+            "3": 128,
+            "4": 128,
+            "5": 128,
+            "6": 128,
+            "7": 128,
+            "8": 128,
+            "9": 128,
+            "10": 128
+          }
+        },
+        {
+          "pc": 7,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R7",
+          "sample_fuzz_value": {
+            "1": 126,
+            "2": 126,
+            "3": 126,
+            "4": 126,
+            "5": 126,
+            "6": 126,
+            "7": 126,
+            "8": 126,
+            "9": 126,
+            "10": 126
+          }
+        },
+        {
+          "pc": 8,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R8",
+          "sample_fuzz_value": {
+            "1": 32,
+            "2": 32,
+            "3": 32,
+            "4": 32,
+            "5": 32,
+            "6": 32,
+            "7": 32,
+            "8": 32,
+            "9": 32,
+            "10": 32
+          }
+        },
+        {
+          "pc": 9,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R9",
+          "sample_fuzz_value": {
+            "1": 31,
+            "2": 31,
+            "3": 31,
+            "4": 31,
+            "5": 31,
+            "6": 31,
+            "7": 31,
+            "8": 31,
+            "9": 31,
+            "10": 31
+          }
+        },
+        {
+          "pc": 10,
+          "op": "add",
+          "kind": "overflow",
+          "instr": "ADD R16, R10",
+          "sample_fuzz_value": {
+            "1": 128,
+            "2": 128,
+            "3": 128,
+            "4": 128,
+            "5": 128,
+            "6": 128,
+            "7": 128,
+            "8": 128,
+            "9": 128,
+            "10": 128
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\INT_sum10_overflow_good_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.386968,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    },
+    {
+      "asm_path": "test_suite\\INT_word_overflow_bad_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.441681,
+      "total_violations": 7,
+      "unique_violation_count": 1,
+      "fuzz_passes_executed": 64,
+      "unique_violations": [
+        {
+          "pc": 11,
+          "op": "adiw",
+          "kind": "overflow",
+          "instr": "ADIW R16, 1",
+          "sample_fuzz_value": {
+            "1": 173,
+            "2": 91,
+            "3": 255
+          }
+        }
+      ]
+    },
+    {
+      "asm_path": "test_suite\\INT_word_overflow_good_func.asm",
+      "fuzz_mode": "cmp",
+      "fuzz_max_passes": 64,
+      "max_steps": 200,
+      "debug_mode": true,
+      "fuzz_seed": 12345,
+      "elapsed_seconds": 3.46544,
+      "total_violations": 0,
+      "unique_violation_count": 0,
+      "fuzz_passes_executed": 64,
+      "unique_violations": []
+    }
+  ]
+}

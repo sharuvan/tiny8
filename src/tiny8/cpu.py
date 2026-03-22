@@ -86,16 +86,18 @@ class CPU:
         self.fuzz_seed = fuzz_seed
         self.fuzz_passes_executed = 0
         self.math_violations: list[dict] = []
+        self.compare_events: list[dict] = []
         self.param_registers_used: list[int] = []
+        self.reg_provenance: list[int] = [0] * 32
         self.coverage_edges: set[tuple[int | None, int]] = set()
         self.coverage_pcs: set[int] = set()
         self._current_instr_text: str | None = None
         self._current_operands: list | None = None
         self._current_fuzz_value: dict[int, int] | None = None
         self._previous_exec_pc: int | None = None
-        if self.fuzz_mode not in {"exhaustive", "random", "boundary"}:
+        if self.fuzz_mode not in {"exhaustive", "random", "boundary", "cmp"}:
             raise ValueError(
-                "fuzz_mode must be 'exhaustive', 'random', or 'boundary'"
+                "fuzz_mode must be 'exhaustive', 'random', 'boundary', or 'cmp'"
             )
         if self.fuzz_max_passes is not None and self.fuzz_max_passes < 0:
             raise ValueError("fuzz_max_passes must be non-negative")
@@ -182,6 +184,165 @@ class CPU:
             }
         )
 
+    @staticmethod
+    def _to_signed8(value: int) -> int:
+        """Interpret an 8-bit value as a signed integer.
+
+        Args:
+            value: Integer value to convert.
+
+        Returns:
+            Signed interpretation in the range ``[-128, 127]``.
+        """
+        value &= 0xFF
+        return value - 256 if value & 0x80 else value
+
+    @staticmethod
+    def _clamp_byte(value: int) -> int:
+        """Mask an integer down to one byte.
+
+        Args:
+            value: Integer to clamp.
+
+        Returns:
+            Value truncated to the low 8 bits.
+        """
+        return value & 0xFF
+
+    @staticmethod
+    def _distance_lt_unsigned(left: int, right: int) -> int:
+        """Return branch distance for an unsigned ``left < right`` predicate."""
+        return 0 if left < right else (left - right + 1)
+
+    @staticmethod
+    def _distance_ge_unsigned(left: int, right: int) -> int:
+        """Return branch distance for an unsigned ``left >= right`` predicate."""
+        return 0 if left >= right else (right - left)
+
+    @staticmethod
+    def _distance_lt_signed(left: int, right: int) -> int:
+        """Return branch distance for a signed ``left < right`` predicate."""
+        return 0 if left < right else (left - right + 1)
+
+    @staticmethod
+    def _distance_ge_signed(left: int, right: int) -> int:
+        """Return branch distance for a signed ``left >= right`` predicate."""
+        return 0 if left >= right else (right - left)
+
+    @staticmethod
+    def _param_mask(reg_idx: int) -> int:
+        """Return the provenance bit for a parameter register.
+
+        Args:
+            reg_idx: Register index to encode.
+
+        Returns:
+            Bitmask identifying the parameter register, or ``0`` if the
+            register is outside ``R1..R10``.
+        """
+        if 1 <= reg_idx <= 10:
+            return 1 << (reg_idx - 1)
+        return 0
+
+    def _mask_to_param_regs(self, mask: int) -> list[int]:
+        """Decode a provenance mask into parameter register numbers.
+
+        Args:
+            mask: Bitmask over parameter registers.
+
+        Returns:
+            Sorted list of parameter register indices represented in ``mask``.
+        """
+        return [reg for reg in self.param_registers_used if mask & self._param_mask(reg)]
+
+    def _read_reg_provenance(self, reg_idx: int) -> int:
+        """Return the provenance mask associated with a register.
+
+        Args:
+            reg_idx: Register index to query.
+
+        Returns:
+            Provenance bitmask for the register, or ``0`` if out of range.
+        """
+        return self.reg_provenance[reg_idx] if 0 <= reg_idx < 32 else 0
+
+    def _write_reg_provenance(self, reg_idx: int, provenance: int) -> None:
+        """Store provenance information for a register.
+
+        Args:
+            reg_idx: Register index to update.
+            provenance: Bitmask describing which input parameters influence the
+                register value.
+        """
+        if 0 <= reg_idx < 32:
+            self.reg_provenance[reg_idx] = provenance
+
+    def _pair_provenance(self, low_reg: int) -> int:
+        """Return the combined provenance for a 16-bit register pair.
+
+        Args:
+            low_reg: Low register index of the pair.
+
+        Returns:
+            Union of provenance masks for ``low_reg`` and ``low_reg + 1``.
+        """
+        return self._read_reg_provenance(low_reg) | self._read_reg_provenance(low_reg + 1)
+
+    def _reset_execution_feedback(self) -> None:
+        """Clear per-execution compare and coverage feedback state."""
+        self.compare_events = []
+        self.coverage_edges = set()
+        self.coverage_pcs = set()
+        self._previous_exec_pc = None
+
+    def _record_compare_event(
+        self,
+        *,
+        op: str,
+        left: int,
+        right: int,
+        left_provenance: int,
+        right_provenance: int,
+    ) -> None:
+        """Record a compare-like event for comparison-aware fuzzing.
+
+        Args:
+            op: Instruction mnemonic that produced the comparison.
+            left: Left operand value.
+            right: Right operand value.
+            left_provenance: Provenance mask for the left operand.
+            right_provenance: Provenance mask for the right operand.
+        """
+        left_u = left & 0xFF
+        right_u = right & 0xFF
+        left_s = self._to_signed8(left_u)
+        right_s = self._to_signed8(right_u)
+        self.compare_events.append(
+            {
+                "pc": self.pc,
+                "instr": self._current_instr_text or op.upper(),
+                "op": op,
+                "left": left_u,
+                "right": right_u,
+                "left_signed": left_s,
+                "right_signed": right_s,
+                "left_provenance": left_provenance,
+                "right_provenance": right_provenance,
+                "influencing_params": self._mask_to_param_regs(
+                    left_provenance | right_provenance
+                ),
+                "distances": {
+                    "eq": abs(left_u - right_u),
+                    "ne": 0 if left_u != right_u else 1,
+                    "lt_unsigned": self._distance_lt_unsigned(left_u, right_u),
+                    "ge_unsigned": self._distance_ge_unsigned(left_u, right_u),
+                    "lt_signed": self._distance_lt_signed(left_s, right_s),
+                    "ge_signed": self._distance_ge_signed(left_s, right_s),
+                    "zero": abs(left_u),
+                },
+            }
+        )
+
     def _find_param_registers(self) -> list[int]:
         used: set[int] = set()
         for _, operands in self.program:
@@ -196,11 +357,12 @@ class CPU:
         """Capture CPU state needed to replay fuzzing runs.
 
         Returns:
-            Dictionary containing registers, control state, and a
+            Dictionary containing registers, provenance, control state, and a
             RAM snapshot.
         """
         return {
             "regs": list(self.regs),
+            "reg_provenance": list(self.reg_provenance),
             "pc": self.pc,
             "sp": self.sp,
             "sreg": self.sreg,
@@ -214,6 +376,7 @@ class CPU:
             state: Snapshot returned by :meth:`_snapshot_state`.
         """
         self.regs = list(state["regs"])
+        self.reg_provenance = list(state["reg_provenance"])
         self.pc = int(state["pc"])
         self.sp = int(state["sp"])
         self.sreg = int(state["sreg"])
@@ -224,9 +387,10 @@ class CPU:
         self.running = False
         self.mem.ram = list(state["ram"])
         self.mem.ram_changes = []
-    
+        self._reset_execution_feedback()
+
     def _set_param_registers(self, regs: list[int], values: list[int]) -> None:
-        """Load parameter registers.
+        """Load parameter registers and initialize their provenance.
 
         Args:
             regs: Register indices to populate.
@@ -235,10 +399,12 @@ class CPU:
         for r, v in zip(regs, values, strict=False):
             if 0 <= r < len(self.regs):
                 self.regs[r] = v & 0xFF
+                self._write_reg_provenance(r, self._param_mask(r))
 
     def _run_once(self, max_steps: int, show_progress: bool, desc: str) -> None:
         self.running = True
         steps = 0
+        self._reset_execution_feedback()
 
         pb = ProgressBar(total=max_steps, desc=desc) if show_progress else None
 
@@ -434,7 +600,208 @@ class CPU:
             return self._iter_random_fuzz_values(total, passes)
         if self.fuzz_mode == "boundary":
             return self._iter_boundary_fuzz_values(total, passes)
+        if self.fuzz_mode == "cmp":
+            return ()
         raise ValueError("unsupported fuzz_mode")
+
+    def _cmp_seed_inputs(self, passes: int):
+        """Yield initial seeds for comparison-aware fuzzing.
+
+        Args:
+            passes: Maximum number of seeds needed.
+        """
+        total = self._fuzz_total_cases()
+        yielded = 0
+        for values in self._iter_boundary_fuzz_values(total, passes):
+            yield values
+            yielded += 1
+            if yielded >= passes:
+                return
+        if yielded == 0 and self.param_registers_used:
+            yield tuple(0 for _ in self.param_registers_used)
+
+    def _cmp_generate_candidates(
+        self,
+        current_values: tuple[int, ...],
+        compare_events: list[dict],
+    ) -> list[tuple[int, ...]]:
+        """Generate targeted child inputs from observed compare events.
+
+        Args:
+            current_values: Input tuple that produced the compare feedback.
+            compare_events: Compare events recorded during the run.
+
+        Returns:
+            List of new candidate input tuples derived from compare feedback.
+        """
+        current = dict(zip(self.param_registers_used, current_values))
+        candidates: list[tuple[int, ...]] = []
+        seen: set[tuple[int, ...]] = set()
+
+        def add_candidate(updated: dict[int, int]) -> None:
+            values = tuple(updated[reg] & 0xFF for reg in self.param_registers_used)
+            if values != current_values and values not in seen:
+                seen.add(values)
+                candidates.append(values)
+
+        for event in compare_events:
+            influenced = event.get("influencing_params", [])
+            if not influenced:
+                continue
+            left = event["left"]
+            right = event["right"]
+            targets = []
+            for value in (
+                left,
+                right,
+                left - 1,
+                left + 1,
+                right - 1,
+                right + 1,
+                0,
+                1,
+                2,
+                3,
+                127,
+                128,
+                254,
+                255,
+            ):
+                targets.append(self._clamp_byte(value))
+
+            left_regs = self._mask_to_param_regs(event["left_provenance"])
+            right_regs = self._mask_to_param_regs(event["right_provenance"])
+
+            for reg in influenced:
+                for target in targets:
+                    updated = dict(current)
+                    updated[reg] = target
+                    add_candidate(updated)
+
+            if len(left_regs) == 1:
+                for target in (
+                    right,
+                    self._clamp_byte(right - 1),
+                    self._clamp_byte(right + 1),
+                ):
+                    updated = dict(current)
+                    updated[left_regs[0]] = target
+                    add_candidate(updated)
+
+            if len(right_regs) == 1:
+                for target in (
+                    left,
+                    self._clamp_byte(left - 1),
+                    self._clamp_byte(left + 1),
+                ):
+                    updated = dict(current)
+                    updated[right_regs[0]] = target
+                    add_candidate(updated)
+
+            if len(left_regs) == 1 and len(right_regs) == 1 and left_regs[0] != right_regs[0]:
+                pair_updates = (
+                    (right, right),
+                    (self._clamp_byte(right - 1), right),
+                    (self._clamp_byte(right + 1), right),
+                )
+                for left_target, right_target in pair_updates:
+                    updated = dict(current)
+                    updated[left_regs[0]] = left_target
+                    updated[right_regs[0]] = right_target
+                    add_candidate(updated)
+
+        return candidates
+
+    def _run_with_cmp_fuzz(self, max_steps: int, show_progress: bool) -> None:
+        """Execute comparison-aware grey-box fuzzing for parameterized programs.
+
+        Args:
+            max_steps: Maximum instruction steps per fuzz execution.
+            show_progress: If True, display a progress bar.
+        """
+        if not self.param_registers_used:
+            self._run_once(max_steps, show_progress, "CPU execution")
+            return
+
+        base_state = self._snapshot_state()
+        total = self._fuzz_total_cases()
+        passes = self._fuzz_pass_limit(total)
+        self.fuzz_passes_executed = 0
+
+        queue: deque[tuple[int, ...]] = deque()
+        seen_inputs: set[tuple[int, ...]] = set()
+        global_edges: set[tuple[int | None, int]] = set()
+        best_distances: dict[tuple[int, str], int] = {}
+        seen_violations: set[tuple[int, str, str]] = set()
+
+        def enqueue(values: tuple[int, ...], *, priority: bool = False) -> None:
+            if values in seen_inputs:
+                return
+            seen_inputs.add(values)
+            if priority:
+                queue.appendleft(values)
+            else:
+                queue.append(values)
+
+        seed_iter = self._cmp_seed_inputs(passes)
+        while len(queue) < min(passes, 32):
+            try:
+                enqueue(next(seed_iter))
+            except StopIteration:
+                break
+
+        pb = ProgressBar(total=passes, desc="CPU fuzzing (cmp)") if show_progress else None
+        try:
+            while self.fuzz_passes_executed < passes:
+                if not queue:
+                    try:
+                        while len(queue) < min(passes, 8):
+                            enqueue(next(seed_iter))
+                    except StopIteration:
+                        pass
+                if not queue:
+                    break
+
+                values = queue.popleft()
+                self._restore_state(base_state)
+                self._current_fuzz_value = dict(zip(self.param_registers_used, values))
+                self._set_param_registers(self.param_registers_used, list(values))
+                prior_violation_count = len(self.math_violations)
+                self._run_once(max_steps, False, "CPU execution")
+                self.fuzz_passes_executed += 1
+
+                run_interesting = False
+                new_edges = self.coverage_edges - global_edges
+                if new_edges:
+                    global_edges.update(new_edges)
+                    run_interesting = True
+
+                for event in self.compare_events:
+                    for metric_name, distance in event["distances"].items():
+                        key = (event["pc"], metric_name)
+                        best = best_distances.get(key)
+                        if best is None or distance < best:
+                            best_distances[key] = distance
+                            run_interesting = True
+
+                for violation in self.math_violations[prior_violation_count:]:
+                    sig = (violation["pc"], violation["op"], violation["kind"])
+                    if sig not in seen_violations:
+                        seen_violations.add(sig)
+                        run_interesting = True
+
+                if run_interesting:
+                    for child in reversed(
+                        self._cmp_generate_candidates(values, self.compare_events)
+                    ):
+                        enqueue(child, priority=True)
+
+                if pb:
+                    pb.update(1)
+        finally:
+            if pb:
+                pb.close()
+            self._current_fuzz_value = None
 
     def _run_with_param_fuzz(self, max_steps: int, show_progress: bool) -> None:
         if not self.param_registers_used:
@@ -644,7 +1011,7 @@ class CPU:
         """
         return self.regs[r] & 0xFF
 
-    def write_reg(self, r: int, val: int) -> None:
+    def write_reg(self, r: int, val: int, provenance: int = 0) -> None:
         """Write an 8-bit value to register ``r`` and record the change.
 
         Args:
@@ -656,6 +1023,7 @@ class CPU:
             changes to avoid noisy traces.
         """
         newv = val & 0xFF
+        self._write_reg_provenance(r, provenance)
         if self.regs[r] != newv:
             self.regs[r] = newv
             self.reg_trace.append((self.step_count, r, newv))
@@ -725,6 +1093,8 @@ class CPU:
             self.pc_to_line = pc_to_line or {}
             self.source_lines = source_lines or []
         self.pc = 0
+        self.reg_provenance = [0] * 32
+        self._reset_execution_feedback()
         self.param_registers_used = self._find_param_registers()
 
     # Instruction execution
@@ -831,6 +1201,9 @@ class CPU:
             if not self.param_registers_used:
                 self.param_registers_used = self._find_param_registers()
             if self.param_registers_used:
+                if self.fuzz_mode == "cmp":
+                    self._run_with_cmp_fuzz(max_steps, show_progress)
+                    return
                 self._run_with_param_fuzz(max_steps, show_progress)
                 return
 
@@ -851,7 +1224,7 @@ class CPU:
             The AVR LDI instruction is normally restricted to R16..R31; this
             simplified implementation accepts any register index.
         """
-        self.write_reg(reg_idx, imm)
+        self.write_reg(reg_idx, imm, provenance=0)
 
     def op_mov(self, rd: int, rr: int):
         """Copy the value from register ``rr`` into ``rd``.
@@ -860,7 +1233,7 @@ class CPU:
             rd: Destination register index.
             rr: Source register index.
         """
-        self.write_reg(rd, self.read_reg(rr))
+        self.write_reg(rd, self.read_reg(rr), provenance=self._read_reg_provenance(rr))
 
     def op_add(self, rd: int, rr: int):
         """Add register ``rr`` to ``rd`` (Rd := Rd + Rr) and update flags.
@@ -874,6 +1247,7 @@ class CPU:
         """
         a = self.read_reg(rd)
         b = self.read_reg(rr)
+        provenance = self._read_reg_provenance(rd) | self._read_reg_provenance(rr)
         res = a + b
         if self.debug_mode and res > 0xFF:
             self._record_math_violation(
@@ -883,7 +1257,7 @@ class CPU:
                 result=res,
                 masked=res & 0xFF,
             )
-        self.write_reg(rd, res & 0xFF)
+        self.write_reg(rd, res & 0xFF, provenance=provenance)
         self._set_flags_add(a, b, 0, res)
 
     def op_and(self, rd: int, rr: int):
@@ -894,7 +1268,8 @@ class CPU:
             rr: Source register index.
         """
         res = self.read_reg(rd) & self.read_reg(rr)
-        self.write_reg(rd, res)
+        provenance = self._read_reg_provenance(rd) | self._read_reg_provenance(rr)
+        self.write_reg(rd, res, provenance=provenance)
         self._set_flags_logical(res)
 
     def op_or(self, rd: int, rr: int):
@@ -905,7 +1280,8 @@ class CPU:
             rr: Source register index.
         """
         res = self.read_reg(rd) | self.read_reg(rr)
-        self.write_reg(rd, res)
+        provenance = self._read_reg_provenance(rd) | self._read_reg_provenance(rr)
+        self.write_reg(rd, res, provenance=provenance)
         self._set_flags_logical(res)
 
     def op_eor(self, rd: int, rr: int):
@@ -916,7 +1292,8 @@ class CPU:
             rr: Source register index.
         """
         res = self.read_reg(rd) ^ self.read_reg(rr)
-        self.write_reg(rd, res)
+        provenance = self._read_reg_provenance(rd) | self._read_reg_provenance(rr)
+        self.write_reg(rd, res, provenance=provenance)
         self._set_flags_logical(res)
 
     def op_sub(self, rd: int, rr: int):
@@ -928,6 +1305,7 @@ class CPU:
         """
         a = self.read_reg(rd)
         b = self.read_reg(rr)
+        provenance = self._read_reg_provenance(rd) | self._read_reg_provenance(rr)
         res_full = a - b
         if self.debug_mode and res_full < 0:
             self._record_math_violation(
@@ -937,7 +1315,7 @@ class CPU:
                 result=res_full,
                 masked=res_full & 0xFF,
             )
-        self.write_reg(rd, res_full & 0xFF)
+        self.write_reg(rd, res_full & 0xFF, provenance=provenance)
         self._set_flags_sub(a, b, 0, res_full)
 
     def op_inc(self, rd: int):
@@ -947,6 +1325,7 @@ class CPU:
             rd: Destination register index.
         """
         old = self.read_reg(rd)
+        provenance = self._read_reg_provenance(rd)
         if self.debug_mode and old == 0xFF:
             self._record_math_violation(
                 kind="overflow",
@@ -956,7 +1335,7 @@ class CPU:
                 masked=0x00,
             )
         new = (old + 1) & 0xFF
-        self.write_reg(rd, new)
+        self.write_reg(rd, new, provenance=provenance)
         self._set_flags_inc(old, new)
 
     def op_dec(self, rd: int):
@@ -966,6 +1345,7 @@ class CPU:
             rd: Destination register index.
         """
         old = self.read_reg(rd)
+        provenance = self._read_reg_provenance(rd)
         if self.debug_mode and old == 0x00:
             self._record_math_violation(
                 kind="underflow",
@@ -975,7 +1355,7 @@ class CPU:
                 masked=0xFF,
             )
         new = (old - 1) & 0xFF
-        self.write_reg(rd, new)
+        self.write_reg(rd, new, provenance=provenance)
         self._set_flags_dec(old, new)
 
     def op_mul(self, rd: int, rr: int):
@@ -990,12 +1370,13 @@ class CPU:
         """
         a = self.read_reg(rd)
         b = self.read_reg(rr)
+        provenance = self._read_reg_provenance(rd) | self._read_reg_provenance(rr)
         prod = a * b
         low = prod & 0xFF
         high = (prod >> 8) & 0xFF
-        self.write_reg(rd, low)
+        self.write_reg(rd, low, provenance=provenance)
         if rd + 1 < 32:
-            self.write_reg(rd + 1, high)
+            self.write_reg(rd + 1, high, provenance=provenance)
         elif self.debug_mode and high != 0:
             self._record_math_violation(
                 kind="overflow",
@@ -1017,6 +1398,7 @@ class CPU:
         """
         a = self.read_reg(rd)
         b = self.read_reg(rr)
+        provenance = self._read_reg_provenance(rd) | self._read_reg_provenance(rr)
         carry_in = 1 if self.get_flag(SREG_C) else 0
         res = a + b + carry_in
         if self.debug_mode and res > 0xFF:
@@ -1027,7 +1409,7 @@ class CPU:
                 result=res,
                 masked=res & 0xFF,
             )
-        self.write_reg(rd, res & 0xFF)
+        self.write_reg(rd, res & 0xFF, provenance=provenance)
         self._set_flags_add(a, b, carry_in, res)
 
     def op_clr(self, rd: int):
@@ -1036,7 +1418,7 @@ class CPU:
         Args:
             rd: Destination register index.
         """
-        self.write_reg(rd, 0)
+        self.write_reg(rd, 0, provenance=0)
         self.set_flag(SREG_N, False)
         self.set_flag(SREG_V, False)
         self.set_flag(SREG_S, False)
@@ -1050,7 +1432,7 @@ class CPU:
         Args:
             rd: Destination register index.
         """
-        self.write_reg(rd, 0xFF)
+        self.write_reg(rd, 0xFF, provenance=0)
         self.set_flag(SREG_N, True)
         self.set_flag(SREG_V, False)
         self.set_flag(SREG_S, True)
@@ -1070,6 +1452,7 @@ class CPU:
         """
         a = self.read_reg(rd)
         b = self.read_reg(rr)
+        provenance = self._read_reg_provenance(rd) | self._read_reg_provenance(rr)
         if b == 0:
             if self.debug_mode:
                 self._record_math_violation(
@@ -1079,15 +1462,15 @@ class CPU:
                     result=0,
                     masked=0,
                 )
-            self.write_reg(rd, 0)
+            self.write_reg(rd, 0, provenance=provenance)
             self.set_flag(SREG_C, True)
             self.set_flag(SREG_Z, True)
             return
         q = a // b
         r = a % b
-        self.write_reg(rd, q)
+        self.write_reg(rd, q, provenance=provenance)
         if rd + 1 < 32:
-            self.write_reg(rd + 1, r)
+            self.write_reg(rd + 1, r, provenance=provenance)
         self.set_flag(SREG_Z, q == 0)
         self.set_flag(SREG_C, False)
         self.set_flag(SREG_H, False)
@@ -1101,7 +1484,7 @@ class CPU:
             port: Port address to read from.
         """
         val = self.read_ram(port)
-        self.write_reg(rd, val)
+        self.write_reg(rd, val, provenance=0)
 
     def op_out(self, port: int, rr: int):
         """Write register value to I/O port.
@@ -1142,6 +1525,13 @@ class CPU:
         a = self.read_reg(rd)
         b = imm & 0xFF
         res = a - b
+        self._record_compare_event(
+            op="cpi",
+            left=a,
+            right=b,
+            left_provenance=self._read_reg_provenance(rd),
+            right_provenance=0,
+        )
         self._set_flags_sub(a, b, 0, res)
 
     def op_cp(self, rd: int, rr: int):
@@ -1154,6 +1544,13 @@ class CPU:
         a = self.read_reg(rd)
         b = self.read_reg(rr)
         res = a - b
+        self._record_compare_event(
+            op="cp",
+            left=a,
+            right=b,
+            left_provenance=self._read_reg_provenance(rd),
+            right_provenance=self._read_reg_provenance(rr),
+        )
         self._set_flags_sub(a, b, 0, res)
 
     def op_lsl(self, rd: int):
@@ -1163,6 +1560,7 @@ class CPU:
             rd: Destination register index.
         """
         v = self.read_reg(rd)
+        provenance = self._read_reg_provenance(rd)
         prev_carry = 1 if self.get_flag(SREG_C) else 0
         carry = (v >> 7) & 1
         if self.debug_mode and prev_carry and carry:
@@ -1179,7 +1577,7 @@ class CPU:
                 masked=(v << 1) & 0xFF,
             )
         nv = (v << 1) & 0xFF
-        self.write_reg(rd, nv)
+        self.write_reg(rd, nv, provenance=provenance)
         self.set_flag(SREG_C, bool(carry))
         n = (nv >> 7) & 1
         vflag = n ^ carry
@@ -1196,6 +1594,7 @@ class CPU:
             rd: Destination register index.
         """
         v = self.read_reg(rd)
+        provenance = self._read_reg_provenance(rd)
         prev_carry = 1 if self.get_flag(SREG_C) else 0
         carry = v & 1
         if self.debug_mode and prev_carry and carry:
@@ -1212,7 +1611,7 @@ class CPU:
                 masked=(v >> 1) & 0xFF,
             )
         nv = (v >> 1) & 0xFF
-        self.write_reg(rd, nv)
+        self.write_reg(rd, nv, provenance=provenance)
         self.set_flag(SREG_C, bool(carry))
         self.set_flag(SREG_N, False)
         self.set_flag(SREG_V, bool(carry))
@@ -1227,10 +1626,11 @@ class CPU:
             rd: Destination register index.
         """
         v = self.read_reg(rd)
+        provenance = self._read_reg_provenance(rd)
         carry_in = 1 if self.get_flag(SREG_C) else 0
         carry_out = (v >> 7) & 1
         nv = ((v << 1) & 0xFF) | carry_in
-        self.write_reg(rd, nv)
+        self.write_reg(rd, nv, provenance=provenance)
         self.set_flag(SREG_C, bool(carry_out))
         self.set_flag(SREG_N, bool((nv >> 7) & 1))
         self.set_flag(SREG_Z, nv == 0)
@@ -1245,10 +1645,11 @@ class CPU:
             rd: Destination register index.
         """
         v = self.read_reg(rd)
+        provenance = self._read_reg_provenance(rd)
         carry_in = 1 if self.get_flag(SREG_C) else 0
         carry_out = v & 1
         nv = (v >> 1) | (carry_in << 7)
-        self.write_reg(rd, nv)
+        self.write_reg(rd, nv, provenance=provenance)
         self.set_flag(SREG_C, bool(carry_out))
         self.set_flag(SREG_N, bool((nv >> 7) & 1))
         self.set_flag(SREG_Z, nv == 0)
@@ -1263,8 +1664,9 @@ class CPU:
             rd: Destination register index.
         """
         v = self.read_reg(rd)
+        provenance = self._read_reg_provenance(rd)
         nv = (~v) & 0xFF
-        self.write_reg(rd, nv)
+        self.write_reg(rd, nv, provenance=provenance)
         n = (nv >> 7) & 1
         self.set_flag(SREG_N, bool(n))
         self.set_flag(SREG_V, False)
@@ -1280,6 +1682,7 @@ class CPU:
             rd: Destination register index.
         """
         a = self.read_reg(rd)
+        provenance = self._read_reg_provenance(rd)
         res_full = 0 - a
         if self.debug_mode and res_full < -128:
             self._record_math_violation(
@@ -1289,7 +1692,7 @@ class CPU:
                 result=res_full,
                 masked=res_full & 0xFF,
             )
-        self.write_reg(rd, res_full & 0xFF)
+        self.write_reg(rd, res_full & 0xFF, provenance=provenance)
         self._set_flags_sub(0, a, 0, res_full)
 
     def op_swap(self, rd: int):
@@ -1299,8 +1702,9 @@ class CPU:
             rd: Destination register index.
         """
         v = self.read_reg(rd)
+        provenance = self._read_reg_provenance(rd)
         nv = ((v & 0x0F) << 4) | ((v >> 4) & 0x0F)
-        self.write_reg(rd, nv)
+        self.write_reg(rd, nv, provenance=provenance)
 
     def op_tst(self, rd: int):
         """Test: perform AND Rd,Rd and update flags but do not store result.
@@ -1310,6 +1714,13 @@ class CPU:
         """
         v = self.read_reg(rd)
         res = v & v
+        self._record_compare_event(
+            op="tst",
+            left=v,
+            right=0,
+            left_provenance=self._read_reg_provenance(rd),
+            right_provenance=0,
+        )
         self._set_flags_logical(res)
 
     def op_andi(self, rd: int, imm: int):
@@ -1320,7 +1731,7 @@ class CPU:
             imm: Immediate value.
         """
         res = self.read_reg(rd) & (imm & 0xFF)
-        self.write_reg(rd, res)
+        self.write_reg(rd, res, provenance=self._read_reg_provenance(rd))
         self._set_flags_logical(res)
 
     def op_ori(self, rd: int, imm: int):
@@ -1331,7 +1742,7 @@ class CPU:
             imm: Immediate value.
         """
         res = self.read_reg(rd) | (imm & 0xFF)
-        self.write_reg(rd, res)
+        self.write_reg(rd, res, provenance=self._read_reg_provenance(rd))
         self._set_flags_logical(res)
 
     def op_eori(self, rd: int, imm: int):
@@ -1342,7 +1753,7 @@ class CPU:
             imm: Immediate value.
         """
         res = self.read_reg(rd) ^ (imm & 0xFF)
-        self.write_reg(rd, res)
+        self.write_reg(rd, res, provenance=self._read_reg_provenance(rd))
         self._set_flags_logical(res)
 
     def op_subi(self, rd: int, imm: int):
@@ -1354,6 +1765,7 @@ class CPU:
         """
         a = self.read_reg(rd)
         b = imm & 0xFF
+        provenance = self._read_reg_provenance(rd)
         res_full = a - b
         if self.debug_mode and res_full < 0:
             self._record_math_violation(
@@ -1363,7 +1775,7 @@ class CPU:
                 result=res_full,
                 masked=res_full & 0xFF,
             )
-        self.write_reg(rd, res_full & 0xFF)
+        self.write_reg(rd, res_full & 0xFF, provenance=provenance)
         self._set_flags_sub(a, b, 0, res_full)
 
     def op_sbc(self, rd: int, rr: int):
@@ -1375,6 +1787,7 @@ class CPU:
         """
         a = self.read_reg(rd)
         b = self.read_reg(rr)
+        provenance = self._read_reg_provenance(rd) | self._read_reg_provenance(rr)
         borrow_in = 1 if self.get_flag(SREG_C) else 0
         res_full = a - b - borrow_in
         if self.debug_mode and res_full < 0:
@@ -1385,7 +1798,7 @@ class CPU:
                 result=res_full,
                 masked=res_full & 0xFF,
             )
-        self.write_reg(rd, res_full & 0xFF)
+        self.write_reg(rd, res_full & 0xFF, provenance=provenance)
         self._set_flags_sub(a, b, borrow_in, res_full)
 
     def op_sbci(self, rd: int, imm: int):
@@ -1397,6 +1810,7 @@ class CPU:
         """
         a = self.read_reg(rd)
         b = imm & 0xFF
+        provenance = self._read_reg_provenance(rd)
         borrow_in = 1 if self.get_flag(SREG_C) else 0
         res_full = a - b - borrow_in
         if self.debug_mode and res_full < 0:
@@ -1407,7 +1821,7 @@ class CPU:
                 result=res_full,
                 masked=res_full & 0xFF,
             )
-        self.write_reg(rd, res_full & 0xFF)
+        self.write_reg(rd, res_full & 0xFF, provenance=provenance)
         self._set_flags_sub(a, b, borrow_in, res_full)
 
     def op_sei(self):
@@ -1427,6 +1841,13 @@ class CPU:
         """
         a = self.read_reg(rd)
         b = self.read_reg(rr)
+        self._record_compare_event(
+            op="cpse",
+            left=a,
+            right=b,
+            left_provenance=self._read_reg_provenance(rd),
+            right_provenance=self._read_reg_provenance(rr),
+        )
         self._set_flags_sub(a, b, 0, a - b)
         if a == b:
             self.pc += 1
@@ -1484,6 +1905,7 @@ class CPU:
         """
         lo = self.read_reg(rd_word_low)
         hi = self.read_reg(rd_word_low + 1) if (rd_word_low + 1) < 32 else 0
+        provenance = self._pair_provenance(rd_word_low)
         word = (hi << 8) | lo
         full_res = word - (imm_word & 0xFFFF)
         if self.debug_mode and full_res < 0:
@@ -1501,9 +1923,9 @@ class CPU:
         new = full_res & 0xFFFF
         new_lo = new & 0xFF
         new_hi = (new >> 8) & 0xFF
-        self.write_reg(rd_word_low, new_lo)
+        self.write_reg(rd_word_low, new_lo, provenance=provenance)
         if rd_word_low + 1 < 32:
-            self.write_reg(rd_word_low + 1, new_hi)
+            self.write_reg(rd_word_low + 1, new_hi, provenance=provenance)
         self._set_flags_sub16(word, imm_word & 0xFFFF, 0, full_res)
 
     def op_adiw(self, rd_word_low: int, imm_word: int):
@@ -1515,6 +1937,7 @@ class CPU:
         """
         lo = self.read_reg(rd_word_low)
         hi = self.read_reg(rd_word_low + 1) if (rd_word_low + 1) < 32 else 0
+        provenance = self._pair_provenance(rd_word_low)
         word = (hi << 8) | lo
         full_res = word + (imm_word & 0xFFFF)
         if self.debug_mode and full_res > 0xFFFF:
@@ -1532,9 +1955,9 @@ class CPU:
         new = full_res & 0xFFFF
         new_lo = new & 0xFF
         new_hi = (new >> 8) & 0xFF
-        self.write_reg(rd_word_low, new_lo)
+        self.write_reg(rd_word_low, new_lo, provenance=provenance)
         if rd_word_low + 1 < 32:
-            self.write_reg(rd_word_low + 1, new_hi)
+            self.write_reg(rd_word_low + 1, new_hi, provenance=provenance)
         self._set_flags_add16(word, imm_word & 0xFFFF, 0, full_res)
 
     def op_rjmp(self, label: str):
@@ -1598,7 +2021,7 @@ class CPU:
         """
         addr = self.read_reg(addr_reg)
         val = self.read_ram(addr)
-        self.write_reg(rd, val)
+        self.write_reg(rd, val, provenance=0)
 
     def op_st(self, addr_reg: int, rr: int):
         """Store register ``rr`` into RAM at address contained in register
@@ -1718,7 +2141,7 @@ class CPU:
         """
         self.sp += 1
         val = self.read_ram(self.sp)
-        self.write_reg(rd, val)
+        self.write_reg(rd, val, provenance=0)
 
     def op_call(self, label: str):
         """Call a subroutine by pushing the return address and jumping to label.

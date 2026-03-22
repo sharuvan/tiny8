@@ -1099,6 +1099,31 @@ Interactive CLI Controls:
         metavar="N",
         help="maximum number of CPU steps to execute (default: 15000)",
     )
+    exec_group.add_argument(
+        "--debug",
+        action="store_true",
+        help="enable debug mode (math violation tracking + parameter fuzzing)",
+    )
+    exec_group.add_argument(
+        "--fuzz-mode",
+        choices=["exhaustive", "random", "boundary", "cmp"],
+        default="exhaustive",
+        help="parameter fuzzing strategy in debug mode (default: exhaustive)",
+    )
+    exec_group.add_argument(
+        "--fuzz-passes",
+        type=int,
+        default=None,
+        metavar="N",
+        help="maximum number of debug fuzzing passes to execute",
+    )
+    exec_group.add_argument(
+        "--fuzz-seed",
+        type=int,
+        default=None,
+        metavar="N",
+        help="seed for pseudo-random debug fuzzing",
+    )
 
     # Memory display options
     mem_group = parser.add_argument_group("memory display options")
@@ -1166,7 +1191,12 @@ Interactive CLI Controls:
     args = parser.parse_args()
 
     asm = assemble_file(args.asm_file)
-    cpu = CPU()
+    cpu = CPU(
+        debug_mode=args.debug,
+        fuzz_mode=args.fuzz_mode,
+        fuzz_max_passes=args.fuzz_passes,
+        fuzz_seed=args.fuzz_seed,
+    )
     cpu.load_program(asm)
     cpu.run(max_steps=args.max_steps)
 
